@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>한방 탈출</title>
+    <style>
+        /* 기본 스타일 */
+        body, html { margin: 0; padding: 0; width: 1280px; height: 720px; font-family: Arial; }
+        #game-container { position: relative; width: 100%; height: 100%; }
+        
+        /* 방 배경 */
+        #room {
+            position: absolute;
+            width: 100%; height: 100%;
+            background: linear-gradient(45deg, #f8f9fa, #e9ecef, #dee2e6, #ced4da, #adb5bd);
+            border: 2px solid #6c757d;
+        }
+        
+        /* 핫스팟 스타일 */
+        .hotspot {
+            position: absolute;
+            border: 2px dashed #868e96;
+            background: rgba(255,255,255,0.2);
+            cursor: pointer;
+            transition: 0.3s;
+        }
+        .hotspot:hover { border-color: #ffc107; }
+
+        /* UI */
+        #ui-panel {
+            position: absolute;
+            bottom: 0; left: 0; right: 0;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 10px;
+            font-size: 14px;
+        }
+        #message { height: 40px; overflow-y: auto; margin-bottom: 10px; background: #212529; padding: 5px; }
+        #inventory { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
+        .inventory-item {
+            width: 40px; height: 40px;
+            background: #343a40;
+            color: white;
+            display: flex; align-items: center; justify-content: center;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 18px;
+        }
+
+        /* 클리어 화면 */
+        #clear-screen {
+            display: none;
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.8);
+            color: white;
+            text-align: center;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        #clear-screen.show {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <!-- 방 배경 -->
+        <div id="room" class="hotspot" data-id="room"></div>
+        
+        <!-- 핫스팟들 -->
+        <div class="hotspot" data-id="door" style="left: 1050px; top: 300px; width: 120px; height: 350px"></div>
+        <div class="hotspot" data-id="painting" style="left: 100px; top: 150px; width: 300px; height: 400px"></div>
+        <div class="hotspot" data-id="bookshelf" style="left: 100px; top: 500px; width: 200px; height: 150px"></div>
+        <div class="hotspot" data-id="desk" style="left: 400px; top: 300px; width: 200px; height: 150px"></div>
+        <div class="hotspot" data-id="safe" style="left: 100px; top: 500px; width: 150px; height: 100px"></div>
+        
+        <!-- UI -->
+        <div id="ui-panel">
+            <div id="message"></div>
+            <div id="inventory"></div>
+            <button onclick="giveHint()" style="margin-top:5px;">힌트</button>
+        </div>
+        
+        <!-- 클리어 화면 -->
+        <div id="clear-screen">
+            <h2>탈출 성공!</h2>
+            <p id="play-time"></p>
+            <button onclick="location.reload()">다시 하기</button>
+        </div>
+    </div>
+
+    <script>
+        // 게임 상태
+        const state = {
+            flags: { painting_removed: false, safe_open: false, door_open: false, memo_read: false },
+            inventory: [],
+            playTime: 0,
+            timer: null,
+            hintCount: 0,
+            startTime: Date.now()
+        };
+
+        // 핫스팟 데이터
+        const hotspots = {
+            door: {
+                text: "단단히 잠겨 있다. 열쇠가 필요해 보인다.",
+                use: { master_key: "문이 열린다!" }
+            },
+            painting: {
+                text: "풍경화다. 오른쪽 아래가 살짝 들려 있다.",
+                use: { small_key: "벽에 4자리 숫자가 적혀 있다: 7391" }
+            },
+            bookshelf: {
+                text: "책이 빽빽하다. 빨간 책 한 권이 눈에 띈다.",
+                items: ["small_key"],
+                onInspect: () => showMessage("책 안에 작은 열쇠가 끼워져 있다.")
+            },
+            memo: {
+                text: "금고는 그림이 가리키는 방향을 기억하라. 책장의 빨간 책이 시작이다.",
+                onRead: () => { state.flags.memo_read = true; }
+            },
+            desk: {
+                text: "서랍이 잠겨 있다. 책상 위에 낡은 메모가 있다.",
+                items: [],
+                hotspots: { memo: { x: 10, y: 10, w: 100, h: 30 } }
+            },
+            safe: {
+                text: "숫자 다이얼이 있는 금고다.",
+                input: true,
+                correct: "7391",
+                unlockText: "금고 안에서 큰 열쇠가 나타났다!"
+            }
+        };
+
+        // 아이템 데이터
+        const items = {
+            small_key: { name: "작은 열쇠", icon: "🔑" },
+            master_key: { name: "큰 열쇠", icon: "🗝️" }
+        };
+
+        // 메시지 표시
+        function showMessage(text) { 
+            document.getElementById('message').innerText = text;
+            console.log(text);
+        }
+
+        // 인벤토리 업데이트
+        function updateInventory() {
+            const inventoryEl = document.getElementById('inventory');
+            inventoryEl.innerHTML = state.inventory.map(itemId => 
+                `<div class="inventory-item" onclick="useSelectedItem('${itemId}')">
+                    ${items[itemId].icon}
+                </div>`
+            ).join('');
+        }
+
+        // 아이템 사용
+        function useSelectedItem(itemId) {
+            if (!window.selectedHotspot) return;
+            
+            const hotspot = hotspots[window.selectedHotspot];
+            const item = items[itemId];
+            
+            if (hotspot.use && hotspot.use[itemId]) {
+                const result = hotspot.use[itemId];
+                showMessage(result);
+                
+                if (window.selectedHotspot === 'painting') {
+                    state.flags.painting_removed = true;
+                    document.querySelector(`[data-id="painting"]`).style.display = 'none';
+                }
+                
+                if (itemId === 'master_key' && window.selectedHotspot === 'door') {
+                    clearInterval(state.timer);
+                    state.flags.door_open = true;
+                    showClearScreen();
+                }
+            } else {
+                showMessage("여기엔 안 맞는 것 같다");
+            }
+        }
+
+        // 힌트 시스템
+        function giveHint() {
+            if (state.hintCount >= 3) {
+                showMessage("더 이상 힌트가 없습니다.");
+                return;
+            }
+            state.hintCount++;
+            
+            if (!state.inventory.includes('small_key')) {
+                showMessage("책장을 자세히 살펴보세요.");
+            } else if (!state.flags.memo_read) {
+                showMessage("책상 위 메모를 읽어보세요.");
+            } else if (!state.flags.painting_removed) {
+                showMessage("그림에 열쇠를 사용해보세요.");
+            } else {
+                showMessage("금고 비밀번호를 기억하세요: 7391");
+            }
+        }
+
+        // 핫스팟 클릭 핸들러
+        document.querySelectorAll('.hotspot').forEach(el => {
+            el.addEventListener('click', () => {
+                const id = el.dataset.id;
+                window.selectedHotspot = id;
+                const hotspot = hotspots[id];
+                
+                // 아이템 획득 처리
+                if (hotspot.items) {
+                    hotspot.items.forEach(itemId => {
+                        if (!state.inventory.includes(itemId)) {
+                            state.inventory.push(itemId);
+                            updateInventory();
+                            if (hotspot.onInspect) hotspot.onInspect();
+                            else showMessage(`${items[itemId].name}을(를) 얻었다!`);
+                        }
+                    });
+                }
+                
+                // 금고 입력 처리
+                if (hotspot.input) {
+                    const code = prompt("4자리 숫자를 입력하세요:");
+                    if (code === hotspot.correct) {
+                        state.flags.safe_open = true;
+                        state.inventory.push('master_key');
+                        updateInventory();
+                        showMessage(hotspot.unlockText);
+                    } else {
+                        showMessage("틀렸다. 다시 시도.");
+                    }
+                } else if (id === 'desk' && !state.flags.memo_read) {
+                    showMessage(hotspots.memo.text);
+                    hotspots.memo.onRead();
+                } else {
+                    showMessage(hotspot.text || "특별한 것이 없다");
+                }
+            });
+        });
+
+        // 타이머 시작
+        state.timer = setInterval(() => {
+            state.playTime = Math.floor((Date.now() - state.startTime)/1000);
+            if (state.playTime === 120 && state.hintCount === 0) {
+                giveHint();
+            }
+        }, 1000);
+
+        // 클리어 화면 표시
+        function showClearScreen() {
+            const clearScreen = document.getElementById('clear-screen');
+            const playTimeEl = document.getElementById('play-time');
+            playTimeEl.innerText = `플레이 시간: ${state.playTime}초`;
+            clearScreen.className = 'show';
+        }
+
+        // 초기화
+        showMessage("낯선 방에서 깨어났다. 주변을 조사해 탈출 방법을 찾아라.");
+        updateInventory();
+    </script>
+</body>
+</html>
