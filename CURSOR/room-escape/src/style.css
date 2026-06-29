@@ -93,10 +93,18 @@ body {
   grid-template-rows: 1fr auto;
 }
 
+.room-wrap {
+  display: grid;
+  grid-template-columns: 1fr 160px;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .room {
   position: relative;
   background: var(--bg-room);
   overflow: hidden;
+  min-height: 0;
 }
 
 .room::before {
@@ -123,6 +131,8 @@ body {
   height: 28%;
   background: linear-gradient(180deg, #3e2f25, #2a2018);
   border-top: 3px solid #4a382c;
+  pointer-events: none;
+  z-index: 0;
 }
 
 .room-label {
@@ -136,17 +146,34 @@ body {
 
 .hotspot {
   position: absolute;
-  border: 2px dashed transparent;
-  border-radius: 8px;
+  border: 2px solid rgba(212, 160, 86, 0.45);
+  border-radius: 10px;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, transform 0.1s;
-  background: var(--hotspot);
+  transition: background 0.15s, border-color 0.15s, transform 0.1s, box-shadow 0.15s;
+  background: rgba(212, 160, 86, 0.12);
+  padding: 0;
+  color: var(--text);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 40px;
+  min-width: 48px;
+}
+
+.hotspot-tag {
+  font-size: 0.72rem;
+  background: rgba(0, 0, 0, 0.65);
+  padding: 3px 8px;
+  border-radius: 6px 6px 0 0;
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 .hotspot:hover {
-  background: var(--hotspot-hover);
+  background: rgba(212, 160, 86, 0.28);
   border-color: var(--accent);
   transform: scale(1.02);
+  box-shadow: 0 0 12px rgba(212, 160, 86, 0.35);
 }
 
 .hotspot--painting {
@@ -162,15 +189,66 @@ body {
 .hotspot--painting_back::after {
   content: "7391";
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.4rem;
+  top: 30%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: clamp(1rem, 2.5vw, 1.6rem);
   font-weight: bold;
   color: #f0d8b0;
   letter-spacing: 0.2em;
   pointer-events: none;
+}
+
+.progress-panel {
+  background: #1e1712;
+  border-left: 2px solid var(--panel-border);
+  padding: 12px 10px;
+  overflow-y: auto;
+}
+
+.progress-panel h3 {
+  margin: 0 0 10px;
+  font-size: 0.85rem;
+  color: var(--accent);
+}
+
+.progress-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.75rem;
+  line-height: 1.7;
+  color: var(--text-dim);
+}
+
+.progress-item--done {
+  color: #8fd48f;
+}
+
+.intro-tip {
+  font-size: 0.9rem;
+  color: var(--accent);
+  max-width: 520px;
+}
+
+.selected-banner {
+  background: rgba(212, 160, 86, 0.2);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  font-size: 0.85rem;
+}
+
+.ui-left {
+  min-width: 0;
+}
+
+.safe-hint {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+  text-align: center;
 }
 
 .hotspot--bookshelf {
@@ -393,7 +471,8 @@ body {
   padding: 6px 12px;
   border-radius: 6px;
   font-size: 0.85rem;
-  z-index: 5;
+  z-index: 10;
+  pointer-events: none;
 }
 
 .hint-count {

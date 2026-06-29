@@ -3,7 +3,9 @@ import type { GameFlags } from "./types";
 export interface HotspotDef {
   id: string;
   label: string;
+  emoji: string;
   style: string;
+  zIndex: number;
   visible?: (flags: GameFlags) => boolean;
 }
 
@@ -11,68 +13,84 @@ export const HOTSPOTS: HotspotDef[] = [
   {
     id: "painting",
     label: "그림",
-    style: "top:12%;left:8%;width:18%;height:28%",
+    emoji: "🖼️",
+    style: "top:8%;left:5%;width:22%;height:32%",
+    zIndex: 2,
     visible: (f) => !f.painting_removed,
   },
   {
     id: "painting_back",
     label: "그림 뒤",
-    style: "top:12%;left:8%;width:18%;height:28%",
+    emoji: "🔢",
+    style: "top:8%;left:5%;width:22%;height:32%",
+    zIndex: 2,
     visible: (f) => f.painting_removed,
   },
   {
     id: "bookshelf",
     label: "책장",
-    style: "top:10%;right:10%;width:22%;height:35%",
-  },
-  {
-    id: "red_book",
-    label: "빨간 책",
-    style: "top:22%;right:14%;width:10%;height:14%",
-    visible: (f) => !f.red_book_taken,
-  },
-  {
-    id: "desk",
-    label: "책상",
-    style: "top:42%;left:32%;width:36%;height:22%",
+    emoji: "📚",
+    style: "top:8%;right:5%;width:24%;height:34%",
+    zIndex: 2,
   },
   {
     id: "memo",
     label: "메모",
-    style: "top:44%;left:48%;width:10%;height:8%",
+    emoji: "📝",
+    style: "top:46%;left:42%;width:16%;height:12%",
+    zIndex: 4,
   },
   {
     id: "lamp",
     label: "램프",
-    style: "top:40%;left:36%;width:8%;height:12%",
+    emoji: "💡",
+    style: "top:42%;left:28%;width:12%;height:16%",
+    zIndex: 3,
+  },
+  {
+    id: "desk",
+    label: "책상",
+    emoji: "🪑",
+    style: "top:40%;left:24%;width:52%;height:24%",
+    zIndex: 1,
   },
   {
     id: "desk_drawer",
     label: "서랍",
-    style: "top:54%;left:38%;width:24%;height:8%",
+    emoji: "🗄️",
+    style: "top:58%;left:30%;width:40%;height:12%",
+    zIndex: 5,
   },
   {
     id: "safe",
     label: "금고",
-    style: "bottom:18%;left:10%;width:14%;height:18%",
+    emoji: "🔒",
+    style: "bottom:14%;left:6%;width:18%;height:22%",
+    zIndex: 3,
     visible: (f) => !f.safe_open,
   },
   {
     id: "safe_open",
     label: "열린 금고",
-    style: "bottom:18%;left:10%;width:14%;height:18%",
+    emoji: "🔓",
+    style: "bottom:14%;left:6%;width:18%;height:22%",
+    zIndex: 3,
     visible: (f) => f.safe_open,
   },
   {
     id: "door",
     label: "문",
-    style: "bottom:8%;right:6%;width:14%;height:55%",
+    emoji: "🚪",
+    style: "bottom:6%;right:4%;width:18%;height:58%",
+    zIndex: 2,
     visible: (f) => !f.door_open,
   },
   {
     id: "door_open",
     label: "열린 문",
-    style: "bottom:8%;right:6%;width:14%;height:55%",
+    emoji: "🌅",
+    style: "bottom:6%;right:4%;width:18%;height:58%",
+    zIndex: 2,
     visible: (f) => f.door_open,
   },
 ];

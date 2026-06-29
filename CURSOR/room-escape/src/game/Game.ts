@@ -35,17 +35,78 @@ function addItem(state: GameState, itemId: string): GameState {
   return {
     ...state,
     inventory: [...state.inventory, itemId],
+    selectedItem: null,
     message: `${ITEMS[itemId]?.name ?? itemId}을(를) 얻었다.`,
   };
 }
 
-function removeSelected(state: GameState): GameState {
-  if (!state.selectedItem) return state;
+function removeItem(state: GameState, itemId: string): GameState {
   return {
     ...state,
-    inventory: state.inventory.filter((id) => id !== state.selectedItem),
-    selectedItem: null,
+    inventory: state.inventory.filter((id) => id !== itemId),
+    selectedItem: state.selectedItem === itemId ? null : state.selectedItem,
   };
+}
+
+function winGame(state: GameState): GameState {
+  const clearTime = state.startTime ? Math.floor((Date.now() - state.startTime) / 1000) : 0;
+  const prev = getBestTime();
+  if (prev === null || clearTime < prev) {
+    localStorage.setItem("room-escape-best-time", String(clearTime));
+  }
+  localStorage.setItem("room-escape-cleared", "true");
+  return {
+    ...removeItem(state, "master_key"),
+    flags: { ...state.flags, door_open: true },
+    screen: "clear",
+    clearTime,
+    message: "문이 열린다! 탈출 성공!",
+  };
+}
+
+/** 인벤토리에 맞는 아이템이 있으면 자동 사용 (선택 없이도 진행 가능) */
+function autoUseItem(state: GameState, hotspotId: string): GameState | null {
+  const { inventory, flags } = state;
+
+  if (
+    hotspotId === "desk_drawer" &&
+    !flags.drawer_open &&
+    inventory.includes("small_key")
+  ) {
+    return {
+      ...removeItem(state, "small_key"),
+      flags: { ...flags, drawer_open: true },
+      message: "작은 열쇠로 서랍을 열었다. 안은 비어 있지만 다른 단서를 찾아보자.",
+    };
+  }
+
+  if (
+    hotspotId === "door" &&
+    !flags.door_open &&
+    inventory.includes("master_key")
+  ) {
+    return winGame(state);
+  }
+
+  return null;
+}
+
+function handleItemUse(state: GameState, hotspotId: string): GameState {
+  const item = state.selectedItem!;
+
+  if (hotspotId === "desk_drawer" && item === "small_key" && !state.flags.drawer_open) {
+    return {
+      ...removeItem(state, "small_key"),
+      flags: { ...state.flags, drawer_open: true },
+      message: "작은 열쇠로 서랍을 열었다. 안은 비어 있지만 다른 단서를 찾아보자.",
+    };
+  }
+
+  if (hotspotId === "door" && item === "master_key" && !state.flags.door_open) {
+    return winGame(state);
+  }
+
+  return { ...state, message: "여기엔 안 맞는 것 같다." };
 }
 
 export function handleHotspotClick(state: GameState, hotspotId: string): GameState {
@@ -57,9 +118,15 @@ export function handleHotspotClick(state: GameState, hotspotId: string): GameSta
     return handleItemUse(next, hotspotId);
   }
 
+  const auto = autoUseItem(next, hotspotId);
+  if (auto) return auto;
+
   switch (hotspotId) {
     case "door":
-      return { ...next, message: "단단히 잠겨 있다. 열쇠가 필요해 보인다." };
+      return {
+        ...next,
+        message: inventoryHint(next, "master_key", "단단히 잠겨 있다. 큰 열쇠가 필요해 보인다."),
+      };
     case "door_open":
       return { ...next, message: "문이 활짝 열려 있다. 밖으로 나갈 수 있다!" };
     case "painting": {
@@ -75,39 +142,62 @@ export function handleHotspotClick(state: GameState, hotspotId: string): GameSta
       return {
         ...next,
         paintingClicks: clicks,
-        message: "풍경화다. 오른쪽 아래가 살짝 들려 있다.",
+        message: "풍경화다. 가장자리가 들려 있다. 한 번 더 당겨볼까?",
       };
     }
     case "painting_back":
       return { ...next, message: "벽에 4자리 숫자가 적혀 있다: 7391" };
     case "bookshelf":
-      return { ...next, message: "책이 빽빽하다. 빨간 책 한 권이 눈에 띈다." };
+      if (!next.flags.red_book_taken) {
+        return addItem(
+          {
+            ...next,
+            flags: { ...next.flags, red_book_taken: true },
+          },
+          "small_key",
+        );
+      }
+      return { ...next, message: "책장에는 더 이상 특별한 책이 없다." };
     case "red_book":
-      return addItem(
-        {
-          ...next,
-          flags: { ...next.flags, red_book_taken: true },
-        },
-        "small_key",
-      );
+      if (!next.flags.red_book_taken) {
+        return addItem(
+          {
+            ...next,
+            flags: { ...next.flags, red_book_taken: true },
+          },
+          "small_key",
+        );
+      }
+      return { ...next, message: "빨간 책은 이미 비어 있다." };
     case "desk":
-      return { ...next, message: "서랍이 잠겨 있다. 책상 위에 낡은 메모가 있다." };
+      return {
+        ...next,
+        message: inventoryHint(
+          next,
+          "small_key",
+          "책상 위에 메모가 있고, 아래 서랍이 잠겨 있다.",
+        ),
+      };
     case "memo":
       return {
         ...next,
         flags: { ...next.flags, memo_read: true },
         message:
-          '메모: "금고는 그림이 가리키는 방향을 기억하라. 책장의 빨간 책이 시작이다."',
+          '메모: "금고 비밀번호는 그림 뒤에 숨겨져 있다. 책장의 빨간 책부터 시작하라."',
       };
     case "lamp":
-      return {
-        ...next,
-        message: "전구가 나갔다. 책상 서랍 안에 뭔가 있을지도 모른다.",
-      };
+      return { ...next, message: "램프 전구가 나갔다. 지금은 쓸모없어 보인다." };
     case "desk_drawer":
       return next.flags.drawer_open
-        ? { ...next, message: "서랍 안은 비어 있다. 다른 단서를 찾아보자." }
-        : { ...next, message: "작은 열쇠가 필요하다." };
+        ? { ...next, message: "서랍 안은 비어 있다." }
+        : {
+            ...next,
+            message: inventoryHint(
+              next,
+              "small_key",
+              "서랍이 잠겨 있다. 작은 열쇠가 필요하다.",
+            ),
+          };
     case "safe":
       return { ...next, overlay: "safe", safeInput: "", message: "금고 다이얼을 돌려보자." };
     case "safe_open":
@@ -117,34 +207,11 @@ export function handleHotspotClick(state: GameState, hotspotId: string): GameSta
   }
 }
 
-function handleItemUse(state: GameState, hotspotId: string): GameState {
-  const item = state.selectedItem!;
-
-  if (hotspotId === "desk_drawer" && item === "small_key" && !state.flags.drawer_open) {
-    return {
-      ...removeSelected(state),
-      flags: { ...state.flags, drawer_open: true },
-      message: "서랍이 열렸다! 안은 비어 있지만, 다른 단서를 찾을 때가 된 것 같다.",
-    };
+function inventoryHint(state: GameState, itemId: string, fallback: string): string {
+  if (state.inventory.includes(itemId)) {
+    return `${ITEMS[itemId].name}을(를) 가지고 있다. 이곳을 클릭하면 사용할 수 있다.`;
   }
-
-  if (hotspotId === "door" && item === "master_key" && !state.flags.door_open) {
-    const clearTime = state.startTime ? Math.floor((Date.now() - state.startTime) / 1000) : 0;
-    const prev = getBestTime();
-    if (prev === null || clearTime < prev) {
-      localStorage.setItem("room-escape-best-time", String(clearTime));
-    }
-    localStorage.setItem("room-escape-cleared", "true");
-    return {
-      ...removeSelected(state),
-      flags: { ...state.flags, door_open: true },
-      screen: "clear",
-      clearTime,
-      message: "문이 열린다!",
-    };
-  }
-
-  return { ...state, message: "여기엔 안 맞는 것 같다." };
+  return fallback;
 }
 
 export function handleSafeDigit(state: GameState, digit: string): GameState {
@@ -179,13 +246,13 @@ export function handleSafeCancel(state: GameState): GameState {
 }
 
 export function toggleInventoryItem(state: GameState, itemId: string): GameState {
+  const selecting = state.selectedItem !== itemId;
   return {
     ...state,
-    selectedItem: state.selectedItem === itemId ? null : itemId,
-    message:
-      state.selectedItem === itemId
-        ? "아이템 선택을 해제했다."
-        : `${ITEMS[itemId]?.name ?? itemId}(을)를 선택했다. 사용할 곳을 클릭하세요.`,
+    selectedItem: selecting ? itemId : null,
+    message: selecting
+      ? `${ITEMS[itemId]?.name ?? itemId}(을)를 선택했다. 사용할 곳을 클릭하세요.`
+      : "아이템 선택을 해제했다.",
   };
 }
 
@@ -216,4 +283,14 @@ export function resetPlayState(): GameState {
     screen: "intro",
     startTime: Date.now(),
   };
+}
+
+export function getProgressSteps(state: GameState): { label: string; done: boolean }[] {
+  return [
+    { label: "작은 열쇠 획득", done: state.flags.red_book_taken },
+    { label: "서랍 열기", done: state.flags.drawer_open },
+    { label: "그림 뒤 숫자 확인", done: state.flags.painting_removed },
+    { label: "금고 열기", done: state.flags.safe_open },
+    { label: "문 열기", done: state.flags.door_open },
+  ];
 }

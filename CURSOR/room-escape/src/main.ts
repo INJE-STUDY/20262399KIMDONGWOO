@@ -3,6 +3,7 @@ import {
   formatTime,
   getBestTime,
   getElapsedSec,
+  getProgressSteps,
   handleHotspotClick,
   handleSafeCancel,
   handleSafeClear,
@@ -22,8 +23,8 @@ let timerId: number | null = null;
 
 const app = document.getElementById("app")!;
 
-function setState(next: GameState): void {
-  state = next;
+function setState(updater: GameState | ((prev: GameState) => GameState)): void {
+  state = typeof updater === "function" ? updater(state) : updater;
   render();
 }
 
@@ -89,11 +90,7 @@ function renderTitle(): void {
   const startBtn = el("button", "btn btn--primary", "시작") as HTMLButtonElement;
   startBtn.addEventListener("click", () => setState(resetPlayState()));
 
-  const continueBtn = el("button", "btn", "이어하기") as HTMLButtonElement;
-  continueBtn.disabled = true;
-  continueBtn.title = "MVP에서는 지원하지 않습니다";
-
-  screen.append(wrapButtons(startBtn, continueBtn));
+  screen.append(wrapButtons(startBtn));
   shell.append(screen);
   app.append(shell);
 }
@@ -107,13 +104,18 @@ function renderIntro(): void {
     el(
       "p",
       "intro-text",
-      "눈을 뜨니 낯선 방에 갇혀 있다. 문은 굳게 잠겨 있고, 책상 위에는 낡은 메모 한 장이 놓여 있다. 방 안을 조사해 단서를 모으고 탈출하라.",
+      "눈을 뜨니 낯선 방에 갇혀 있다. 문은 굳게 잠겨 있고, 책상 위에는 낡은 메모가 있다. 방 안을 클릭해 조사하고, 아이템은 인벤토리에서 선택해 사용할 수 있다.",
     ),
+    el("p", "intro-tip", "💡 아이템을 얻은 뒤에는 해당 오브젝트를 다시 클릭하면 자동으로 사용됩니다."),
   );
 
   const btn = el("button", "btn btn--primary", "조사 시작") as HTMLButtonElement;
   btn.addEventListener("click", () =>
-    setState({ ...state, screen: "playing", message: "방 안을 둘러보자." }),
+    setState((prev) => ({
+      ...prev,
+      screen: "playing",
+      message: "책장을 조사하면 무언가 나올 것 같다. 메모도 읽어보자.",
+    })),
   );
   screen.append(btn);
   shell.append(screen);
@@ -123,24 +125,55 @@ function renderIntro(): void {
 function renderPlaying(): void {
   const shell = el("div", "game-shell");
   const layout = el("div", "play-layout");
-  const room = el("div", "room");
+  const roomWrap = el("div", "room-wrap");
 
+  const room = el("div", "room");
   const timer = el("div", "timer", `⏱ ${formatTime(getElapsedSec(state))}`);
   room.append(timer, el("div", "room-floor"));
 
-  for (const hs of HOTSPOTS) {
+  const sorted = [...HOTSPOTS].sort((a, b) => a.zIndex - b.zIndex);
+  for (const hs of sorted) {
     if (hs.visible && !hs.visible(state.flags)) continue;
-    const spot = el("button", `hotspot hotspot--${hs.id.split("_")[0]}`);
-    spot.style.cssText = hs.style;
+
+    const spot = el("button", `hotspot hotspot--${hs.id}`);
+    spot.style.cssText = `${hs.style};z-index:${hs.zIndex}`;
     spot.title = hs.label;
+
+    const tag = el("span", "hotspot-tag", `${hs.emoji} ${hs.label}`);
+    spot.append(tag);
     spot.setAttribute("aria-label", hs.label);
-    spot.addEventListener("click", () => setState(handleHotspotClick(state, hs.id)));
+    spot.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setState((prev) => handleHotspotClick(prev, hs.id));
+    });
     room.append(spot);
   }
 
+  const progress = el("aside", "progress-panel");
+  progress.append(el("h3", "", "진행"));
+  const list = el("ul", "progress-list");
+  for (const step of getProgressSteps(state)) {
+    const li = el("li", step.done ? "progress-item progress-item--done" : "progress-item");
+    li.textContent = (step.done ? "✓ " : "○ ") + step.label;
+    list.append(li);
+  }
+  progress.append(list);
+
+  roomWrap.append(room, progress);
+
   const uiBar = el("div", "ui-bar");
-  const left = el("div");
-  left.append(el("div", "message-box", state.message || "…"));
+  const left = el("div", "ui-left");
+
+  if (state.selectedItem) {
+    const sel = el(
+      "div",
+      "selected-banner",
+      `사용 중: ${ITEMS[state.selectedItem]?.icon ?? ""} ${ITEMS[state.selectedItem]?.name ?? state.selectedItem}`,
+    );
+    left.append(sel);
+  }
+
+  left.append(el("div", "message-box", state.message || "방 안을 조사하세요."));
 
   const inv = el("div", "inventory");
   for (let i = 0; i < 6; i++) {
@@ -150,7 +183,7 @@ function renderPlaying(): void {
       if (state.selectedItem === itemId) slot.classList.add("inv-slot--active");
       slot.textContent = ITEMS[itemId]?.icon ?? "?";
       slot.title = ITEMS[itemId]?.name ?? itemId;
-      slot.addEventListener("click", () => setState(toggleInventoryItem(state, itemId)));
+      slot.addEventListener("click", () => setState((prev) => toggleInventoryItem(prev, itemId)));
       inv.append(slot);
     } else {
       inv.append(el("div", "inv-slot inv-slot--empty"));
@@ -165,19 +198,14 @@ function renderPlaying(): void {
     `힌트 (${MAX_HINTS - state.hintsUsed})`,
   ) as HTMLButtonElement;
   hintBtn.disabled = state.hintsUsed >= MAX_HINTS;
-  hintBtn.addEventListener("click", () => setState(applyHint(state)));
+  hintBtn.addEventListener("click", () => setState((prev) => applyHint(prev)));
 
   const menuBtn = el("button", "btn btn--small", "메뉴") as HTMLButtonElement;
-  menuBtn.addEventListener("click", () => setState({ ...state, overlay: "menu" }));
+  menuBtn.addEventListener("click", () => setState((prev) => ({ ...prev, overlay: "menu" })));
 
-  actions.append(
-    el("span", "hint-count", `힌트 ${state.hintsUsed}/${MAX_HINTS}`),
-    hintBtn,
-    menuBtn,
-  );
-
+  actions.append(hintBtn, menuBtn);
   uiBar.append(left, actions);
-  layout.append(room, uiBar);
+  layout.append(roomWrap, uiBar);
   shell.append(layout);
 
   if (state.overlay === "safe") shell.append(renderSafeOverlay());
@@ -190,24 +218,36 @@ function renderSafeOverlay(): HTMLElement {
   const overlay = el("div", "overlay");
   const modal = el("div", "modal");
   modal.append(el("h2", "", "금고 다이얼"));
+  modal.append(el("p", "safe-hint", "4자리 숫자를 입력하세요."));
 
-  const display = el("div", "safe-display", state.safeInput.padEnd(4, "•").replace(/ /g, "•"));
+  const display = el("div", "safe-display");
+  const updateDisplay = (): void => {
+    const filled = state.safeInput;
+    const blanks = "•".repeat(Math.max(0, 4 - filled.length));
+    display.textContent = filled + blanks;
+  };
+  updateDisplay();
+
   modal.append(display);
 
   const pad = el("div", "safe-pad");
   for (const d of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "OK"]) {
     const btn = el("button", "btn", d) as HTMLButtonElement;
     btn.addEventListener("click", () => {
-      if (d === "C") setState(handleSafeClear(state));
-      else if (d === "OK") setState(handleSafeSubmit(state));
-      else setState(handleSafeDigit(state, d));
+      setState((prev) => {
+        let next = prev;
+        if (d === "C") next = handleSafeClear(prev);
+        else if (d === "OK") next = handleSafeSubmit(prev);
+        else next = handleSafeDigit(prev, d);
+        return next;
+      });
     });
     pad.append(btn);
   }
   modal.append(pad);
 
   const cancel = el("button", "btn btn--small", "닫기") as HTMLButtonElement;
-  cancel.addEventListener("click", () => setState(handleSafeCancel(state)));
+  cancel.addEventListener("click", () => setState((prev) => handleSafeCancel(prev)));
   const actions = el("div", "modal-actions");
   actions.append(cancel);
   modal.append(actions);
@@ -227,7 +267,7 @@ function renderMenuOverlay(): HTMLElement {
   quit.addEventListener("click", () => setState(createInitialState()));
 
   const close = el("button", "btn btn--small", "닫기") as HTMLButtonElement;
-  close.addEventListener("click", () => setState({ ...state, overlay: null }));
+  close.addEventListener("click", () => setState((prev) => ({ ...prev, overlay: null })));
 
   const actions = el("div", "modal-actions");
   actions.append(restart, quit, close);

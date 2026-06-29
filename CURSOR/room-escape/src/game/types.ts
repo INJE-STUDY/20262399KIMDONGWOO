@@ -58,7 +58,7 @@ export const HINTS: HintDef[] = [
   {
     id: 1,
     text: "책장을 자세히 살펴보세요.",
-    condition: (ctx) => ctx.elapsedSec >= 120 || ctx.clickCount >= 15,
+    condition: (ctx) => ctx.elapsedSec >= 60 || ctx.clickCount >= 8,
   },
   {
     id: 2,
